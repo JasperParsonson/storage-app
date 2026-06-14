@@ -3,13 +3,13 @@ import { Tabs } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 const COLORS = {
-  bg: '#0A0A0F',
-  surface: '#13131A',
-  border: '#1E1E2E',
-  accent: '#4b4b4b',
+  bg:         '#0A0A0F',
+  surface:    '#13131A',
+  border:     '#1E1E2E',
+  accent:     '#4b4b4b',
   accentGlow: '#7C6AF720',
-  text: '#E8E8F0',
-  muted: '#4A4A6A',
+  text:       '#E8E8F0',
+  muted:      '#4A4A6A',
 };
 
 export default function TabLayout() {
@@ -41,6 +41,17 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
               <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size} color={color} />
+            </View>
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: 'Settings',
+          tabBarIcon: ({ color, size, focused }) => (
+            <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
+              <Ionicons name={focused ? 'settings' : 'settings-outline'} size={size} color={color} />
             </View>
           ),
         }}

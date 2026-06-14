@@ -4,11 +4,8 @@
     "slug": "storage-finder",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "backgroundColor": "#0A0A0F"
-    },
+    
     "plugins": [
       "expo-router",
       "expo-secure-store"
@@ -19,9 +16,8 @@
       "bundleIdentifier": "com.yourdomain.storagefinder"
     },
     "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#0A0A0F"
-      },
+       
+        "backgroundColor": "#0A0A0F",
       "package": "com.yourdomain.storagefinder"
     },
     "web": {

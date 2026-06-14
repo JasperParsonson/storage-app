@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  ActivityIndicator, Alert,
   Animated,
   FlatList,
   Pressable,
@@ -11,15 +11,14 @@ import {
   Text, TextInput,
   View
 } from 'react-native';
-import { supabase } from '../../lib/supabase';
+import { storageService } from '../../lib/models';
 
-// ─── Theme ───────────────────────────────────────────────────────────────────
 const C = {
   bg:          '#0A0A0F',
   surface:     '#13131A',
   surfaceHigh: '#1A1A28',
   border:      '#1E1E2E',
-  accent:      '#v4b4b4b',
+  accent:      '#4b4b4b',
   accentSoft:  '#7C6AF720',
   accentBright:'#636363',
   success:     '#4ADE80',
@@ -50,7 +49,7 @@ function ItemCard({ item, index, onPress }) {
     ]).start();
   }, []);
 
-  const unitType = item.storage_units?.type ?? 'box';
+  const unitType = item.storageUnit?.type ?? 'box';
 
   return (
     <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
@@ -59,7 +58,7 @@ function ItemCard({ item, index, onPress }) {
         style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       >
         {/* Unit icon badge */}
-        <View style={[styles.cardIcon, { backgroundColor: item.storage_units?.color ?? C.muted }]}>
+        <View style={[styles.cardIcon, { backgroundColor: item.storageUnit?.color ?? C.muted }]}>
           <Ionicons
             name={UNIT_ICONS[unitType] ?? 'cube-outline'}
             size={18}
@@ -76,8 +75,8 @@ function ItemCard({ item, index, onPress }) {
           <View style={styles.cardMeta}>
             <Ionicons name="location-outline" size={12} color={C.accent} />
             <Text style={styles.cardLocation}>
-              {item.storage_units?.name ?? 'Unassigned'}
-              {item.storage_units?.type ? ` · ${item.storage_units.type}` : ''}
+              {item.storageUnit?.name ?? 'Unassigned'}
+              {item.storageUnit?.type ? ` · ${item.storageUnit.type}` : ''}
             </Text>
           </View>
         </View>
@@ -109,11 +108,11 @@ function EmptyState({ query }) {
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function SearchScreen() {
   const router = useRouter();
-  const [query, setQuery]     = useState('');
-  const [items, setItems]     = useState([]);
+  const [query,   setQuery]   = useState('');
+  const [items,   setItems]   = useState([]);
   const [loading, setLoading] = useState(false);
-  const debounceRef           = useRef(null);
-  const inputRef              = useRef(null);
+  const debounceRef = useRef(null);
+  const inputRef    = useRef(null);
 
   // Debounced search — fires 300ms after user stops typing
   const search = useCallback(async (text) => {
@@ -122,19 +121,14 @@ export default function SearchScreen() {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase
-      .from('items')
-      .select(`
-        id, name, description, tags,
-        storage_units (
-          id, name, type, color
-        )
-      `)
-      .ilike('name', `%${text}%`)
-      .limit(30);
-
-    if (!error) setItems(data ?? []);
-    setLoading(false);
+    try {
+      const data = await storageService.searchItems(text);
+      setItems(data);
+    } catch (error) {
+      Alert.alert('Search error', error.message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -143,10 +137,10 @@ export default function SearchScreen() {
     return () => clearTimeout(debounceRef.current);
   }, [query]);
 
-  // Navigate to room with highlighted unit
+  // Navigate to room and highlight the unit containing this item
   const handleItemPress = (item) => {
-    if (item.storage_units?.id) {
-      router.push({ pathname: '/room', params: { highlightId: item.storage_units.id } });
+    if (item.storageUnitId) {
+      router.push({ pathname: '/room', params: { highlightId: item.storageUnitId } });
     }
   };
 

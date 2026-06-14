@@ -13,7 +13,11 @@ import {
 import AddItemModal from '../../components/AddItemModal';
 import AddUnitModal from '../../components/AddUnitModal';
 import DraggableUnit from '../../components/DraggableUnit';
-import { supabase } from '../../lib/supabase';
+import { storageService } from '../../lib/StorageService';
+
+console.log = (...args) => {
+  console.warn(...args);
+};
 
 const C = {
   bg:          '#0A0A0F',
@@ -77,17 +81,16 @@ function NewRoomModal({ visible, onClose, onCreated }) {
   const handleCreate = async () => {
     if (!name.trim()) return;
     setSaving(true);
-    const { data, error } = await supabase
-      .from('rooms')
-      .insert({ name: name.trim() })
-      .select('id')
-      .single();
-    if (!error) {
+    try {
+      const newRoom = await storageService.createRoom(name.trim());
       setName('');
-      onCreated?.(data.id);
+      onCreated?.(newRoom.id);
       onClose();
+    } catch (error) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   return (
@@ -120,65 +123,60 @@ function NewRoomModal({ visible, onClose, onCreated }) {
 export default function RoomScreen() {
   const { highlightId } = useLocalSearchParams();
 
-  const [rooms,          setRooms]          = useState([]);
-  const [activeRoomId,   setActiveRoomId]   = useState(null);
-  const [units,          setUnits]          = useState([]);
-  const [loading,        setLoading]        = useState(true);
-  const [searchQuery,    setSearchQuery]    = useState('');
-  const [highlightedId,  setHighlightedId]  = useState(highlightId ?? null);
-  const [selectedUnit,   setSelectedUnit]   = useState(null);
-  const [showAddItem,    setShowAddItem]    = useState(false);
-  const [showAddUnit,    setShowAddUnit]    = useState(false);
-  const [showNewRoom,    setShowNewRoom]    = useState(false);
+  const [rooms,         setRooms]         = useState([]);
+  const [activeRoomId,  setActiveRoomId]  = useState(null);
+  const [units,         setUnits]         = useState([]);
+  const [loading,       setLoading]       = useState(true);
+  const [searchQuery,   setSearchQuery]   = useState('');
+  const [highlightedId, setHighlightedId] = useState(highlightId ?? null);
+  const [selectedUnit,  setSelectedUnit]  = useState(null);
+  const [showAddItem,   setShowAddItem]   = useState(false);
+  const [showAddUnit,   setShowAddUnit]   = useState(false);
+  const [showNewRoom,   setShowNewRoom]   = useState(false);
   const debounceRef = useRef(null);
 
-  // ── Load all rooms ─────────────────────────────────────────────────────
-  const fetchRooms = useCallback(async () => {
-    const { data } = await supabase
-      .from('rooms')
-      .select('id, name')
-      .order('created_at');
-
+  // ── Load all rooms ────────────────────────────────────────────────────
+const fetchRooms = useCallback(async () => {
+  console.warn('STEP 1: fetchRooms called');
+  try {
+    const data = await storageService.getRooms();
+    console.warn('STEP 2: got rooms', data?.length);
     if (data && data.length > 0) {
       setRooms(data);
-      // Only set active room if we don't have one yet
       setActiveRoomId((prev) => prev ?? data[0].id);
+      console.warn('STEP 3: set active room to', data[0].id);
     } else {
-      // Create a default room if none exist
-      const { data: newRoom } = await supabase
-        .from('rooms')
-        .insert({ name: 'My Room' })
-        .select('id, name')
-        .single();
-      if (newRoom) {
-        setRooms([newRoom]);
-        setActiveRoomId(newRoom.id);
-      }
+      console.warn('STEP 3b: no rooms, creating one');
+      const newRoom = await storageService.createRoom('My Room');
+      console.warn('STEP 4: created room', newRoom?.id);
+      setRooms([newRoom]);
+      setActiveRoomId(newRoom.id);
     }
-  }, []);
+  } catch (error) {
+    console.warn('ERROR in fetchRooms:', error.message);
+    Alert.alert('Error loading rooms', error.message);
+  }
+}, []);
 
   useEffect(() => { fetchRooms(); }, [fetchRooms]);
 
-  // ── Load units for active room ─────────────────────────────────────────
+  // ── Load units for active room ────────────────────────────────────────
   const fetchUnits = useCallback(async () => {
     if (!activeRoomId) return;
     setLoading(true);
-    const { data, error } = await supabase
-      .from('storage_units')
-      .select(`id, name, type, pos_x, pos_y, width, height, color, items(id)`)
-      .eq('room_id', activeRoomId)
-      .order('created_at');
-
-    const enriched = (data ?? []).map((u) => ({
-      ...u,
-      _itemCount: u.items?.length ?? 0,
-    }));
-    setUnits(enriched);
-    setLoading(false);
+    try {
+      const data = await storageService.getUnits(activeRoomId);
+      setUnits(data);
+    } catch (error) {
+      Alert.alert('Error loading units', error.message);
+    } finally {
+      setLoading(false);
+    }
   }, [activeRoomId]);
 
   useEffect(() => { fetchUnits(); }, [fetchUnits]);
 
+  // ── Handle highlight coming from Search tab ───────────────────────────
   useEffect(() => {
     if (highlightId) {
       setHighlightedId(highlightId);
@@ -186,35 +184,54 @@ export default function RoomScreen() {
     }
   }, [highlightId]);
 
+  // ── Search items and highlight their unit ────────────────────────────
   const handleRoomSearch = useCallback(async (text) => {
     setSearchQuery(text);
     if (!text.trim()) { setHighlightedId(null); return; }
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
-      const { data } = await supabase
-        .from('items')
-        .select('storage_unit_id')
-        .ilike('name', `%${text}%`)
-        .limit(1);
-      setHighlightedId(data?.[0]?.storage_unit_id ?? null);
+      try {
+        const results = await storageService.searchItems(text);
+        setHighlightedId(results[0]?.storageUnitId ?? null);
+      } catch (error) {
+        console.log('Search error:', error.message);
+      }
     }, 300);
   }, []);
 
+  // ── Save new drag position to database ───────────────────────────────
   const handleDragEnd = useCallback(async (unitId, x, y) => {
-    await supabase.from('storage_units').update({ pos_x: x, pos_y: y }).eq('id', unitId);
-    setUnits((prev) => prev.map((u) => (u.id === unitId ? { ...u, pos_x: x, pos_y: y } : u)));
+    try {
+      await storageService.updateUnitPosition(unitId, x, y);
+      setUnits((prev) =>
+        prev.map((u) => (u.id === unitId ? { ...u, pos_x: x, pos_y: y } : u))
+      );
+    } catch (error) {
+      Alert.alert('Error saving position', error.message);
+    }
   }, []);
 
-  const handleResize = useCallback(async (unitId, width, height) => {
-    await supabase.from('storage_units').update({ width, height }).eq('id', unitId);
-    setUnits((prev) => prev.map((u) => (u.id === unitId ? { ...u, width, height } : u)));
+  // ── Save resized dimensions to database ──────────────────────────────
+  const handleResize = useCallback(async (unitId, width, height, x, y) => {
+    try {
+      await storageService.updateUnitSize(unitId, width, height, x, y);
+      setUnits((prev) =>
+        prev.map((u) =>
+          u.id === unitId ? { ...u, width, height, pos_x: x, pos_y: y } : u
+        )
+      );
+    } catch (error) {
+      Alert.alert('Error saving size', error.message);
+    }
   }, []);
 
+  // ── Open item modal when unit is tapped ──────────────────────────────
   const handleUnitPress = useCallback((unit) => {
     setSelectedUnit(unit);
     setShowAddItem(true);
   }, []);
 
+  // ── Delete the active room ────────────────────────────────────────────
   const handleDeleteRoom = () => {
     if (rooms.length === 1) {
       Alert.alert('Cannot Delete', 'You need at least one room.');
@@ -228,10 +245,14 @@ export default function RoomScreen() {
         {
           text: 'Delete', style: 'destructive',
           onPress: async () => {
-            await supabase.from('rooms').delete().eq('id', activeRoomId);
-            const remaining = rooms.filter(r => r.id !== activeRoomId);
-            setRooms(remaining);
-            setActiveRoomId(remaining[0]?.id ?? null);
+            try {
+              await storageService.deleteRoom(activeRoomId);
+              const remaining = rooms.filter(r => r.id !== activeRoomId);
+              setRooms(remaining);
+              setActiveRoomId(remaining[0]?.id ?? null);
+            } catch (error) {
+              Alert.alert('Error deleting room', error.message);
+            }
           },
         },
       ]
@@ -395,23 +416,23 @@ const styles = StyleSheet.create({
   },
   addBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
 
-  roomTabsScroll: { marginBottom: 10, maxHeight:35},
+  roomTabsScroll: { marginBottom: 10, maxHeight: 35 },
   roomTabsContent: { flexDirection: 'row', gap: 8, paddingRight: 8 },
   roomTab: {
-    paddingHorizontal: 12, paddingVertical: 9,
+    paddingHorizontal: 12, paddingVertical: 5,
     borderRadius: 20, borderWidth: 1, borderColor: C.border,
     backgroundColor: C.surface,
   },
   roomTabActive: { backgroundColor: C.accent, borderColor: C.accent },
-  roomTabText: { color: C.textSub, fontSize: 13, fontWeight: '600' },
+  roomTabText: { color: C.textSub, fontSize: 12, fontWeight: '600' },
   roomTabTextActive: { color: '#fff' },
   roomTabAdd: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 14, paddingVertical: 7,
+    paddingHorizontal: 12, paddingVertical: 5,
     borderRadius: 20, borderWidth: 1, borderColor: C.accent,
     backgroundColor: C.accentSoft,
   },
-  roomTabAddText: { color: C.accent, fontSize: 13, fontWeight: '600' },
+  roomTabAddText: { color: C.accent, fontSize: 12, fontWeight: '600' },
 
   searchWrap: {
     flexDirection: 'row', alignItems: 'center',
